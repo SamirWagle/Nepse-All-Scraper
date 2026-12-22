@@ -7,7 +7,52 @@ on:
     branches: [ "main" ]
 
 jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install ruff
+        run: pip install ruff
+
+      - name: Lint (pyflakes + syntax errors only — see pyproject.toml)
+        run: ruff check scraper/ tests/
+
   pytest:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # 3.9 matches local dev machines in practice; 3.11 is what the daily
+        # scraper workflow actually runs on; 3.12 catches upcoming breakage
+        # early. This matrix exists because a pandas major-version bump
+        # across Python versions once broke a test only in CI, not locally.
+        python-version: ["3.9", "3.11", "3.12"]
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install dependencies
+        run: pip install -r requirements-dev.txt
+
+      - name: Run tests
+        run: pytest tests/ -v
+
+  build-api-smoke-test:
+    # Not unit-tested directly (it's a batch script over the full data/ tree,
+    # not a pure function) — run it for real against checked-out data so a
+    # crash here surfaces before merge instead of on the next scheduled run.
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repo
@@ -19,7 +64,7 @@ jobs:
           python-version: "3.11"
 
       - name: Install dependencies
-        run: pip install -r requirements-dev.txt
+        run: pip install -r requirements.txt
 
-      - name: Run tests
-        run: pytest tests/ -v
+      - name: Build static API
+        run: python scraper/build_api.py

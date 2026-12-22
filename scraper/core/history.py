@@ -6,7 +6,6 @@ import csv
 import os
 import time
 import logging
-from datetime import datetime
 import random
 
 # Setup logging

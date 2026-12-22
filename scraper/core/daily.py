@@ -92,7 +92,7 @@ class DailyScraperManager:
                     self.price_scraper.update_company_csv(sym, records)
                     logger.info(f"    +{len(records)} records")
                 else:
-                    logger.info(f"    No new data")
+                    logger.info("    No new data")
             except Exception as e:
                 logger.error(f"    Failed {sym}: {e}")
             time.sleep(1)

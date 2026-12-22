@@ -15,8 +15,6 @@ Usage (locally or in GitHub Actions):
   python scraper/run_github_actions.py --floorsheet --max-pages 5   # test
 """
 
-import sys
-import os
 import csv
 import json
 import time

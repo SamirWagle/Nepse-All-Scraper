@@ -1,0 +1,5 @@
+[tool.ruff.lint]
+# Pyflakes (real bugs: unused imports, undefined names, etc.) + syntax errors.
+# Deliberately not pycodestyle (E/W) style rules — this is a scraper codebase
+# with long header/URL strings; line-length nitpicking isn't worth the noise.
+select = ["F", "E9"]
