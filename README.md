@@ -28,7 +28,7 @@ for **365 listed companies** — committed to this repo every weekday via GitHub
 | OHLC price history | `data/company-wise/{SYMBOL}/prices.csv` | Locally (run once) |
 | Dividend history | `data/company-wise/{SYMBOL}/dividend.csv` | Every weekday ✅ |
 | Right share history | `data/company-wise/{SYMBOL}/right-share.csv` | Every weekday ✅ |
-| Full daily floorsheet | `data/floorsheet_YYYY-MM-DD.csv` + `.json` | Every weekday ✅ |
+| Full daily floorsheet | `data/floorsheet/floorsheet_YYYY-MM-DD.csv` | Every weekday ✅ |
 
 ---
 
@@ -44,8 +44,8 @@ Nepse-All-Scraper/
 ├── data/
 │   ├── company_list.json          # 365 priority company symbols
 │   ├── company_id_mapping.json    # Symbol → ShareSansar internal ID
-│   ├── floorsheet_YYYY-MM-DD.csv  # Daily floorsheet (all trades)
-│   ├── floorsheet_YYYY-MM-DD.json # Same data as JSON
+│   ├── floorsheet/
+│   │   └── floorsheet_YYYY-MM-DD.csv  # Daily floorsheet (all trades)
 │   └── company-wise/
 │       └── {SYMBOL}/
 │           ├── prices.csv         # Full OHLC price history
@@ -53,12 +53,11 @@ Nepse-All-Scraper/
 │           └── right-share.csv    # Right share history
 │
 └── scraper/
-    ├── run_github_actions.py      # ← GitHub Actions entry point
+    ├── run_github_actions.py      # ← GitHub Actions entry point (dividends, right shares, floorsheet)
     ├── run_daily.py               # ← Local price scraper CLI
     └── core/
         ├── daily.py               # Orchestrates price scraping
         ├── daily_prices.py        # Daily price summary updater
-        ├── floorsheet.py          # Floorsheet scraper (merolagani.com)
         └── history.py             # OHLC price history scraper
 ```
 
@@ -87,7 +86,7 @@ The workflow [`.github/workflows/daily_scraper.yml`](.github/workflows/daily_scr
 
 ### Prerequisites
 ```bash
-pip install requests beautifulsoup4
+pip install -r requirements.txt
 ```
 
 ### Run the same scrape as GitHub Actions (dividends + right shares + floorsheet)
