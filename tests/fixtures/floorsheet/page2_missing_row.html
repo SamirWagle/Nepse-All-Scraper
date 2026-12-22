@@ -1,0 +1,21 @@
+<html><body>
+<form id="aspnetForm">
+<input type="hidden" name="__EVENTTARGET" id="__EVENTTARGET" value="" />
+<input type="hidden" name="__EVENTARGUMENT" id="__EVENTARGUMENT" value="" />
+<input type="hidden" name="__VIEWSTATE" id="__VIEWSTATE" value="fakeviewstate-p2miss" />
+<input type="hidden" name="__VIEWSTATEGENERATOR" id="__VIEWSTATEGENERATOR" value="fakegen" />
+<input type="hidden" name="__EVENTVALIDATION" id="__EVENTVALIDATION" value="fakevalidation-p2miss" />
+<input name="ctl00$ContentPlaceHolder1$txtFloorsheetDateFilter" type="text"
+       id="ctl00_ContentPlaceHolder1_txtFloorsheetDateFilter" value="06/15/2015" />
+
+<!-- Row SN 5 (qty 500 / amount 50,000) is missing here on purpose, mimicking
+     merolagani's own page-boundary row loss, to exercise the integrity check. -->
+<div id="ctl00_ContentPlaceHolder1_divData">
+<table class="table table-bordered table-striped">
+<tbody>
+<tr><td>4</td><td>201506152584604</td><td>HBL</td><td>8</td><td>22</td><td>400</td><td>100.00</td><td>40,000.00</td></tr>
+</tbody>
+</table>
+</div>
+</form>
+</body></html>

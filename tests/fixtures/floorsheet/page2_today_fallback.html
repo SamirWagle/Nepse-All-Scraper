@@ -1,0 +1,21 @@
+<html><body>
+<form id="aspnetForm">
+<input type="hidden" name="__EVENTTARGET" id="__EVENTTARGET" value="" />
+<input type="hidden" name="__EVENTARGUMENT" id="__EVENTARGUMENT" value="" />
+<input type="hidden" name="__VIEWSTATE" id="__VIEWSTATE" value="fakeviewstate-p2fallback" />
+<input type="hidden" name="__VIEWSTATEGENERATOR" id="__VIEWSTATEGENERATOR" value="fakegen" />
+<input type="hidden" name="__EVENTVALIDATION" id="__EVENTVALIDATION" value="fakevalidation-p2fallback" />
+<input name="ctl00$ContentPlaceHolder1$txtFloorsheetDateFilter" type="text"
+       id="ctl00_ContentPlaceHolder1_txtFloorsheetDateFilter" value="" />
+
+<!-- This fixture represents the bug: server silently fell back to TODAY's floorsheet
+     because the date filter wasn't resubmitted on the pagination POST. -->
+<div id="ctl00_ContentPlaceHolder1_divData">
+<table class="table table-bordered table-striped">
+<tbody>
+<tr><td>501</td><td>202612220050001</td><td>AHL</td><td>57</td><td>43</td><td>10</td><td>392.00</td><td>3,920.00</td></tr>
+</tbody>
+</table>
+</div>
+</form>
+</body></html>
