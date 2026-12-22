@@ -29,11 +29,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # 3.9 matches local dev machines in practice; 3.11 is what the daily
-        # scraper workflow actually runs on; 3.12 catches upcoming breakage
-        # early. This matrix exists because a pandas major-version bump
-        # across Python versions once broke a test only in CI, not locally.
-        python-version: ["3.9", "3.11", "3.12"]
+        # 3.11 is what the daily scraper workflow actually runs on; 3.10 and
+        # 3.12 bracket it to catch version-specific breakage early. (3.9 was
+        # tried here but GitHub's hosted ubuntu-latest runner no longer ships
+        # a Python 3.9 build at all — EOL, dropped from the tool cache.) This
+        # matrix exists because a pandas major-version bump once broke a test
+        # only in CI, never locally.
+        python-version: ["3.10", "3.11", "3.12"]
     steps:
       - name: Checkout repo
         uses: actions/checkout@v4
