@@ -188,7 +188,10 @@ def build_openapi(symbol_count: int, floorsheet_dates: list[str]):
                 "because filesystems don't allow `/` in folder names."
             ),
             "contact": {"url": f"https://github.com/{GH_USER}/{GH_REPO}"},
-            "license": {"name": "Educational use"},
+            "license": {
+                "name": "CC BY-NC 4.0",
+                "url": f"https://github.com/{GH_USER}/{GH_REPO}/blob/main/LICENSE",
+            },
         },
         "servers": [{"url": "./api"}],
         "paths": {
