@@ -254,7 +254,18 @@ class ShareSansarHistoryScraper:
         
         # Filter out duplicates
         new_records = [r for r in records if r['date'] not in existing_dates]
-        
+
+        # Basic sanity check: OHLC/qty/turnover should never be negative. Flag and
+        # drop rather than silently writing data we know is wrong.
+        valid_records = []
+        for r in new_records:
+            bad_fields = [k for k in ('open', 'high', 'low', 'ltp', 'qty', 'turnover') if r.get(k, 0) < 0]
+            if bad_fields:
+                logger.warning(f"[{symbol}] Dropping {r['date']} row — negative value(s) in {bad_fields}: {r}")
+                continue
+            valid_records.append(r)
+        new_records = valid_records
+
         if not new_records:
             logger.info(f"No new records for {symbol}")
             return

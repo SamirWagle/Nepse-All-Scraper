@@ -28,7 +28,7 @@ for **365 listed companies** — committed to this repo every weekday via GitHub
 | OHLC price history | `data/company-wise/{SYMBOL}/prices.csv` | Locally (run once) |
 | Dividend history | `data/company-wise/{SYMBOL}/dividend.csv` | Every weekday ✅ |
 | Right share history | `data/company-wise/{SYMBOL}/right-share.csv` | Every weekday ✅ |
-| Full daily floorsheet | `data/floorsheet/floorsheet_YYYY-MM-DD.csv` | Every weekday ✅ |
+| Full daily floorsheet | `data/floorsheet/floorsheet_YYYY-MM-DD.parquet` (rolling ~90 days; older dates archived — see below) | Every weekday ✅ |
 
 ---
 
@@ -45,7 +45,7 @@ Nepse-All-Scraper/
 │   ├── company_list.json          # 365 priority company symbols
 │   ├── company_id_mapping.json    # Symbol → ShareSansar internal ID
 │   ├── floorsheet/
-│   │   └── floorsheet_YYYY-MM-DD.csv  # Daily floorsheet (all trades)
+│   │   └── floorsheet_YYYY-MM-DD.parquet  # Daily floorsheet (all trades); rolling ~90-day window
 │   └── company-wise/
 │       └── {SYMBOL}/
 │           ├── prices.csv         # Full OHLC price history
@@ -146,10 +146,12 @@ https://samirwagle.github.io/Nepse-All-Scraper/docs/api/status.json  # health sn
 https://cdn.jsdelivr.net/gh/SamirWagle/Nepse-All-Scraper@main/data/company_list.json
 https://cdn.jsdelivr.net/gh/SamirWagle/Nepse-All-Scraper@main/data/company-wise/ADBL/prices.csv
 https://cdn.jsdelivr.net/gh/SamirWagle/Nepse-All-Scraper@main/data/company-wise/ADBL/dividend.csv
-https://cdn.jsdelivr.net/gh/SamirWagle/Nepse-All-Scraper@main/data/floorsheet/floorsheet_2026-05-04.csv
+https://cdn.jsdelivr.net/gh/SamirWagle/Nepse-All-Scraper@main/data/floorsheet/floorsheet_2026-05-04.parquet
 ```
 
 > Symbols with `/` in the name (e.g. `GBILD86/87`) live on disk as `GBILD86-87`. Use the dashed form in URLs.
+
+> **Floorsheet retention**: only the last ~90 days live as flat files in `data/floorsheet/` (Parquet; a few older dates predating the format switch are still `.csv`). Older dates are bundled by month and attached to a [GitHub Release](../../releases) instead — use `docs/api/floorsheet/index.json` to find the right `release_url` for any given date (see [`scraper/archive_floorsheet.py`](scraper/archive_floorsheet.py)).
 
 ### Quick examples
 
@@ -207,7 +209,7 @@ ratio, total_units, issue_price, opening_date, closing_date, status, issue_manag
 </details>
 
 <details>
-<summary><strong>floorsheet_YYYY-MM-DD.csv</strong></summary>
+<summary><strong>floorsheet_YYYY-MM-DD.parquet</strong> (same columns as the legacy .csv files)</summary>
 
 ```
 date, sn, contract_no, stock_symbol, buyer, seller, quantity, rate, amount

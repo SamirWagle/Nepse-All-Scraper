@@ -1,0 +1,80 @@
+name: Archive Old Floorsheet Data
+
+on:
+  schedule:
+    # 1st of every month, 00:00 UTC
+    - cron: "0 0 1 * *"
+  workflow_dispatch:  # allow manual trigger / dry-run from GitHub UI
+
+concurrency:
+  group: archive-floorsheet-main
+  cancel-in-progress: false
+
+jobs:
+  archive:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write   # push the cleanup commit + create Release assets
+
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          ref: main
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Archive floorsheet data older than the retention window
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python scraper/archive_floorsheet.py --execute
+
+      - name: Commit and push cleanup
+        run: |
+          set -euo pipefail
+          git config user.name  "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git fetch origin main
+          git add data/floorsheet/ data/floorsheet_archive_manifest.json
+          git diff --cached --quiet && exit 0
+          git commit -m "chore: archive floorsheet data $(date -u +'%Y-%m')"
+          for i in 1 2 3 4 5; do
+            git fetch origin main
+            git rebase origin/main
+            git push origin HEAD:main && exit 0
+            echo "Push attempt $i failed; retrying..."
+            sleep 5
+          done
+          echo "Push failed after 5 attempts"
+          exit 1
+
+      - name: Rebuild static API (floorsheet index changed)
+        run: python scraper/build_api.py
+        env:
+          GH_USER: ${{ github.repository_owner }}
+          GH_REPO: ${{ github.event.repository.name }}
+          GH_BRANCH: main
+
+      - name: Commit and push rebuilt API
+        run: |
+          set -euo pipefail
+          git add docs/
+          git diff --cached --quiet && exit 0
+          git commit -m "chore: rebuild API after floorsheet archival"
+          for i in 1 2 3 4 5; do
+            git fetch origin main
+            git rebase origin/main
+            git push origin HEAD:main && exit 0
+            echo "Push attempt $i failed; retrying..."
+            sleep 5
+          done
+          echo "Push failed after 5 attempts"
+          exit 1

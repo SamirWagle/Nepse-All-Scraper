@@ -5,7 +5,7 @@ Daily scraper designed for GitHub Actions.
 Scrapes for ALL priority companies (company_list.json):
   1. Dividend history    -> data/company-wise/{SYMBOL}/dividend.csv
   2. Right share history -> data/company-wise/{SYMBOL}/right-share.csv
-  3. Floorsheet          -> data/floorsheet_YYYY-MM-DD.csv + .json
+  3. Floorsheet          -> data/floorsheet/floorsheet_YYYY-MM-DD.parquet
 
 Usage (locally or in GitHub Actions):
   python scraper/run_github_actions.py                  # all 3
@@ -27,6 +27,7 @@ import requests
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 from bs4 import BeautifulSoup
+import pandas as pd
 from pathlib import Path
 from datetime import date as dt_date
 
@@ -503,16 +504,22 @@ def scrape_floorsheet(max_pages=None, target_date=None):
 
 
 def save_floorsheet(records, target_date=None):
-    """Save to data/floorsheet/floorsheet_YYYY-MM-DD.csv (overwrites if re-run same day)."""
+    """
+    Save to data/floorsheet/floorsheet_YYYY-MM-DD.parquet (overwrites if re-run
+    same day). Parquet instead of CSV: ~5-10x smaller for the same data, which
+    matters because this file gets committed to git every weekday forever.
+    Columns are kept as raw strings (same values the old CSV held) rather than
+    cast to numeric types, to avoid silently changing the data's shape.
+    """
     if not records:
         return
     day = str(target_date or dt_date.today())
     ensure_dir(FLOORSHEET_DIR)
 
-    csv_path = FLOORSHEET_DIR / f"floorsheet_{day}.csv"
-
-    overwrite_csv(csv_path, FLOORSHEET_FIELDS, records)
-    log.info(f"Floorsheet: saved -> {csv_path}")
+    parquet_path = FLOORSHEET_DIR / f"floorsheet_{day}.parquet"
+    df = pd.DataFrame(records, columns=FLOORSHEET_FIELDS).astype(str)
+    df.to_parquet(parquet_path, index=False)
+    log.info(f"Floorsheet: saved -> {parquet_path}")
 
 
 # ═══════════════════════════════════════════════════════════════════════════

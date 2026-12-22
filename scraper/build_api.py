@@ -26,6 +26,7 @@ ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "data"
 COMPANY_WISE = DATA / "company-wise"
 FLOORSHEET = DATA / "floorsheet"
+FLOORSHEET_ARCHIVE_MANIFEST = DATA / "floorsheet_archive_manifest.json"
 INDICES = DATA / "indices"
 DOCS = ROOT / "docs"
 API = DOCS / "api"
@@ -132,17 +133,44 @@ def build_indices():
 
 
 def build_floorsheet_index():
-    """List of available dates + raw-CSV URLs (CSVs not copied — too heavy for Pages)."""
-    if not FLOORSHEET.exists():
-        return []
+    """
+    List of available dates with a download URL for each.
+
+    Recent dates (within the retention window — see scraper/archive_floorsheet.py)
+    are flat files in data/floorsheet/ and get a direct raw.githubusercontent URL
+    (csv_url for legacy dates, parquet_url for current ones). Older dates have been
+    bundled into monthly GitHub Release assets; those get a release_url instead,
+    resolved from data/floorsheet_archive_manifest.json.
+    """
     entries = []
-    for f in sorted(FLOORSHEET.glob("floorsheet_*.csv")):
-        date = f.stem.replace("floorsheet_", "")
-        entries.append({
-            "date": date,
-            "csv_url": f"{RAW_BASE}/data/floorsheet/{f.name}",
-            "size_bytes": f.stat().st_size,
-        })
+
+    if FLOORSHEET.exists():
+        for f in sorted(FLOORSHEET.glob("floorsheet_*.csv")):
+            date = f.stem.replace("floorsheet_", "")
+            entries.append({
+                "date": date,
+                "csv_url": f"{RAW_BASE}/data/floorsheet/{f.name}",
+                "size_bytes": f.stat().st_size,
+            })
+        for f in sorted(FLOORSHEET.glob("floorsheet_*.parquet")):
+            date = f.stem.replace("floorsheet_", "")
+            entries.append({
+                "date": date,
+                "parquet_url": f"{RAW_BASE}/data/floorsheet/{f.name}",
+                "size_bytes": f.stat().st_size,
+            })
+
+    if FLOORSHEET_ARCHIVE_MANIFEST.exists():
+        manifest = json.loads(FLOORSHEET_ARCHIVE_MANIFEST.read_text())
+        for month, info in manifest.items():
+            release_url = (
+                f"https://github.com/{GH_USER}/{GH_REPO}/releases/download/"
+                f"{info['release_tag']}/{info['asset_name']}"
+            )
+            for d in info["dates"]:
+                entries.append({"date": d, "release_url": release_url, "archived_month": month})
+
+    entries.sort(key=lambda e: e["date"])
     return entries
 
 
@@ -275,19 +303,28 @@ def build_openapi(symbol_count: int, floorsheet_dates: list[str]):
             },
             "/floorsheet/index.json": {
                 "get": {
-                    "summary": "List of available floorsheet dates with raw-CSV download URLs",
+                    "summary": "List of available floorsheet dates with a download URL for each",
                     "description": (
-                        "Floorsheet files are large (~70k rows/day, ~10MB each). "
-                        "We expose them as raw CSVs hosted on github.com to keep Pages light. "
-                        "Use the `csv_url` from each entry to download."
+                        "Floorsheet files are large (~70k rows/day). Recent dates (last ~90 days) are "
+                        "flat Parquet files hosted on github.com (`parquet_url`; some older dates "
+                        "predating the Parquet switch are still plain CSV via `csv_url`). Dates older "
+                        "than the rolling window are bundled by month and attached to a GitHub Release "
+                        "instead (`release_url`) — see `archived_month` to find which release."
                     ),
                     "responses": {"200": {
-                        "description": "Array of {date, csv_url, size_bytes}",
-                        "content": {"application/json": {"example": [{
-                            "date": floorsheet_dates[0] if floorsheet_dates else "2026-05-04",
-                            "csv_url": f"{RAW_BASE}/data/floorsheet/floorsheet_2026-05-04.csv",
-                            "size_bytes": 8_700_000,
-                        }]}}
+                        "description": "Array of {date, csv_url?, parquet_url?, release_url?, archived_month?, size_bytes?}",
+                        "content": {"application/json": {"example": [
+                            {
+                                "date": floorsheet_dates[0] if floorsheet_dates else "2026-05-04",
+                                "parquet_url": f"{RAW_BASE}/data/floorsheet/floorsheet_2026-05-04.parquet",
+                                "size_bytes": 1_200_000,
+                            },
+                            {
+                                "date": "2026-02-01",
+                                "release_url": f"https://github.com/{GH_USER}/{GH_REPO}/releases/download/floorsheet-2026-02/floorsheet-2026-02.parquet",
+                                "archived_month": "2026-02",
+                            },
+                        ]}}
                     }}
                 }
             },
