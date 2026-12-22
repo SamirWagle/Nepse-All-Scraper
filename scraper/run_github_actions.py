@@ -332,14 +332,37 @@ def update_right_shares(symbol):
 FLOORSHEET_FIELDS = ["date", "sn", "contract_no", "stock_symbol", "buyer", "seller", "quantity", "rate", "amount"]
 FLOORSHEET_URL = "https://merolagani.com/Floorsheet.aspx"
 
+FLOORSHEET_DATE_FIELD = "ctl00$ContentPlaceHolder1$txtFloorsheetDateFilter"
+FLOORSHEET_SEARCH_TARGET = "ctl00$ContentPlaceHolder1$lbtnSearchFloorsheet"
+
+
 def _get_floorsheet_hidden(soup):
     return {i["name"]: i.get("value", "") for i in soup.find_all("input", type="hidden") if i.get("name")}
 
 
-def scrape_floorsheet(max_pages=None):
-    """Scrape today's full floorsheet from merolagani. Returns list of records."""
+def _parse_num(s):
+    try:
+        return float(s.replace(",", "").strip() or 0)
+    except ValueError:
+        return None
+
+
+def scrape_floorsheet(max_pages=None, target_date=None):
+    """
+    Scrape the full floorsheet for `target_date` (a `date` object; defaults to today)
+    from merolagani. Returns (records, status) where status is one of:
+      "ok", "no_data" (market closed / nothing published for that date), "error".
+
+    The site's date filter (txtFloorsheetDateFilter) is a *visible* text input, not
+    a hidden field, so it is NOT carried over automatically by _get_floorsheet_hidden()
+    on pagination POSTs — without re-adding it explicitly every request silently falls
+    back to the default (today's) floorsheet past page 1. We pin it on every request.
+    """
     import re
-    today = str(dt_date.today())
+    target_date = target_date or dt_date.today()
+    date_str = target_date.strftime("%m/%d/%Y")
+    today = str(target_date)
+
     fs_session = make_session()
     fs_session.headers.update({
         "Origin": "https://merolagani.com",
@@ -347,7 +370,7 @@ def scrape_floorsheet(max_pages=None):
         "Upgrade-Insecure-Requests": "1",
     })
 
-    log.info("Floorsheet: loading page...")
+    log.info(f"Floorsheet: loading page for {today}...")
     resp = None
     last_err = None
     for attempt in range(1, 5):
@@ -361,14 +384,33 @@ def scrape_floorsheet(max_pages=None):
             time.sleep(wait)
     if resp is None:
         log.error(f"Floorsheet: all initial GET attempts failed: {last_err}")
-        return []
+        return [], "error"
     if resp.status_code != 200:
         log.error(f"Floorsheet: failed to load page ({resp.status_code})")
-        return []
+        return [], "error"
 
     soup = BeautifulSoup(resp.text, "html.parser")
+
+    # Submit the date filter (always — this is what pins the session to `target_date`,
+    # including for "today", so the behavior is identical and tested on every run).
+    payload = _get_floorsheet_hidden(soup)
+    payload[FLOORSHEET_DATE_FIELD] = date_str
+    payload["__EVENTTARGET"] = FLOORSHEET_SEARCH_TARGET
+    payload["__EVENTARGUMENT"] = ""
+
+    resp = fs_session.post(FLOORSHEET_URL, data=payload, timeout=(30, 240))
+    if resp.status_code != 200:
+        log.error(f"Floorsheet: date-filter search POST failed ({resp.status_code})")
+        return [], "error"
+    soup = BeautifulSoup(resp.text, "html.parser")
+
+    if soup.find(id="ctl00_ContentPlaceHolder1_divNoData"):
+        log.info(f"Floorsheet: no data for {today} (market closed or not published)")
+        return [], "no_data"
+
     all_records = []
     page_num = 1
+    reported_qty = reported_amount = None
 
     while True:
         log.info(f"Floorsheet: page {page_num}...")
@@ -376,6 +418,12 @@ def scrape_floorsheet(max_pages=None):
         if not table:
             log.warning("Floorsheet: table not found")
             break
+
+        if page_num == 1:
+            qty_el = soup.find(id="ctl00_ContentPlaceHolder1_totalQty")
+            amt_el = soup.find(id="ctl00_ContentPlaceHolder1_totalAmount")
+            reported_qty = _parse_num(qty_el.get_text()) if qty_el else None
+            reported_amount = _parse_num(amt_el.get_text()) if amt_el else None
 
         for row in table.find("tbody").find_all("tr"):
             cols = row.find_all("td")
@@ -414,6 +462,7 @@ def scrape_floorsheet(max_pages=None):
         payload = _get_floorsheet_hidden(soup)
         payload[hidden_input["name"]] = next_page_num
         payload[submit_input["name"]] = ""
+        payload[FLOORSHEET_DATE_FIELD] = date_str  # visible field — must be re-pinned every page
 
         time.sleep(random.uniform(1, 2))
         post_resp = None
@@ -436,18 +485,31 @@ def scrape_floorsheet(max_pages=None):
         soup = BeautifulSoup(resp.text, "html.parser")
         page_num += 1
 
-    log.info(f"Floorsheet: scraped {len(all_records)} records")
-    return all_records
+    log.info(f"Floorsheet: scraped {len(all_records)} records for {today}")
+
+    if not max_pages and reported_qty is not None:
+        scraped_qty = sum(_parse_num(r["quantity"]) or 0 for r in all_records)
+        scraped_amount = sum(_parse_num(r["amount"]) or 0 for r in all_records)
+        if abs(scraped_qty - reported_qty) > 1 or (reported_amount is not None and abs(scraped_amount - reported_amount) > 1):
+            log.warning(
+                f"Floorsheet: integrity check MISMATCH for {today} — "
+                f"page reports qty={reported_qty}, amount={reported_amount}; "
+                f"scraped qty={scraped_qty}, amount={scraped_amount}"
+            )
+        else:
+            log.info(f"Floorsheet: integrity check OK for {today} (qty={scraped_qty}, amount={scraped_amount})")
+
+    return all_records, "ok"
 
 
-def save_floorsheet(records):
+def save_floorsheet(records, target_date=None):
     """Save to data/floorsheet/floorsheet_YYYY-MM-DD.csv (overwrites if re-run same day)."""
     if not records:
         return
-    today = str(dt_date.today())
+    day = str(target_date or dt_date.today())
     ensure_dir(FLOORSHEET_DIR)
 
-    csv_path = FLOORSHEET_DIR / f"floorsheet_{today}.csv"
+    csv_path = FLOORSHEET_DIR / f"floorsheet_{day}.csv"
 
     overwrite_csv(csv_path, FLOORSHEET_FIELDS, records)
     log.info(f"Floorsheet: saved -> {csv_path}")
@@ -483,11 +545,33 @@ def run_right_shares():
     log.info("=== Right share update complete ===")
 
 
-def run_floorsheet(max_pages=None):
+def run_floorsheet(max_pages=None, target_date=None):
     log.info("=== Floorsheet scrape ===")
-    records = scrape_floorsheet(max_pages=max_pages)
-    save_floorsheet(records)
-    log.info("=== Floorsheet complete ===")
+    records, status = scrape_floorsheet(max_pages=max_pages, target_date=target_date)
+    if status == "ok":
+        save_floorsheet(records, target_date=target_date)
+    log.info(f"=== Floorsheet complete (status={status}) ===")
+    return status, len(records)
+
+
+def run_floorsheet_backfill(dates, max_pages=None):
+    """Backfill a list of `date` objects. Skips dates that already have a saved CSV."""
+    log.info(f"=== Floorsheet backfill: {len(dates)} date(s) ===")
+    results = {}
+    for i, d in enumerate(sorted(dates), 1):
+        existing = FLOORSHEET_DIR / f"floorsheet_{d}.csv"
+        if existing.exists():
+            log.info(f"[{i}/{len(dates)}] {d}: already have a file, skipping")
+            results[str(d)] = "already_have"
+            continue
+        log.info(f"[{i}/{len(dates)}] Backfilling {d}...")
+        status, n = run_floorsheet(max_pages=max_pages, target_date=d)
+        results[str(d)] = status if status != "ok" else f"ok ({n} records)"
+        time.sleep(random.uniform(1, 2))
+    log.info("=== Backfill summary ===")
+    for d, r in sorted(results.items()):
+        log.info(f"  {d}: {r}")
+    return results
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -495,15 +579,21 @@ def run_floorsheet(max_pages=None):
 # ═══════════════════════════════════════════════════════════════════════════
 
 def main():
+    import datetime as _dt
+
     parser = argparse.ArgumentParser(description="Nepsy GitHub Actions Daily Scraper")
     parser.add_argument("--dividends",    action="store_true", help="Scrape dividend history")
     parser.add_argument("--right-shares", action="store_true", help="Scrape right share history")
     parser.add_argument("--floorsheet",   action="store_true", help="Scrape today's floorsheet")
     parser.add_argument("--max-pages",    type=int, default=None, help="Limit floorsheet pages (for testing)")
+    parser.add_argument("--date", type=str, default=None,
+                         help="Floorsheet: scrape a specific date (YYYY-MM-DD) instead of today")
+    parser.add_argument("--backfill-dates", type=str, default=None,
+                         help="Floorsheet: comma-separated list of YYYY-MM-DD dates to backfill")
     args = parser.parse_args()
 
     # If no flag given, run all three
-    run_all = not (args.dividends or args.right_shares or args.floorsheet)
+    run_all = not (args.dividends or args.right_shares or args.floorsheet or args.date or args.backfill_dates)
 
     if run_all or args.dividends:
         run_dividends()
@@ -511,7 +601,13 @@ def main():
     if run_all or args.right_shares:
         run_right_shares()
 
-    if run_all or args.floorsheet:
+    if args.backfill_dates:
+        dates = [_dt.datetime.strptime(d.strip(), "%Y-%m-%d").date() for d in args.backfill_dates.split(",") if d.strip()]
+        run_floorsheet_backfill(dates, max_pages=args.max_pages)
+    elif args.date:
+        target = _dt.datetime.strptime(args.date, "%Y-%m-%d").date()
+        run_floorsheet(max_pages=args.max_pages, target_date=target)
+    elif run_all or args.floorsheet:
         run_floorsheet(max_pages=args.max_pages)
 
 
