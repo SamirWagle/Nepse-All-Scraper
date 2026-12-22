@@ -32,7 +32,22 @@ class ShareSansarHistoryScraper:
             'Accept-Language': 'en-US,en;q=0.9',
         })
         self.base_url = "https://www.sharesansar.com"
-        
+
+    def _load_company_id_map(self, force_update=False):
+        """
+        Load the symbol -> ShareSansar company_id mapping from data/company_id_mapping.json.
+        `force_update` is accepted for interface compatibility with callers that
+        want a guaranteed-fresh read; this scraper has no separate cache to bust.
+        """
+        mapping_path = os.path.join(
+            os.path.dirname(__file__), '..', '..', 'data', 'company_id_mapping.json'
+        )
+        if not os.path.exists(mapping_path):
+            logger.warning(f"company_id_mapping.json not found at {mapping_path}")
+            return {}
+        with open(mapping_path) as f:
+            return json.load(f)
+
     def get_latest_date(self, symbol):
         """
         Read the latest (most recent) date already saved in prices.csv.

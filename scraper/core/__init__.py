@@ -1,6 +1,5 @@
 
 # Expose core scrapers and managers
-from .floorsheet import FloorsheetScraper
 try:
     from .daily import DailyScraperManager
 except ImportError:
