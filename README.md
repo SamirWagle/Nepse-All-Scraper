@@ -4,7 +4,7 @@
 
 **A free, open-source data pipeline for the Nepal Stock Exchange.**  
 Automatically scrapes prices, dividends, right shares, and floorsheet data  
-for **365 listed companies** — committed to this repo every weekday via GitHub Actions.
+for **396 listed companies** — committed to this repo every weekday via GitHub Actions.
 
 🚀 **Live API + Swagger UI:** https://samirwagle.github.io/Nepse-All-Scraper/
 
@@ -13,7 +13,8 @@ for **365 listed companies** — committed to this repo every weekday via GitHub
 ![Python](https://img.shields.io/badge/Python-3.11-blue?logo=python&logoColor=white)
 ![Data Source](https://img.shields.io/badge/Source-ShareSansar%20%7C%20Merolagani-orange)
 [![License](https://img.shields.io/badge/License-CC%20BY--NC%204.0-green)](LICENSE)
-![Companies](https://img.shields.io/badge/Companies-365-purple)
+![Companies](https://img.shields.io/badge/Companies-396-purple)
+[![Tests](https://github.com/SamirWagle/Nepse-All-Scraper/actions/workflows/test.yml/badge.svg)](https://github.com/SamirWagle/Nepse-All-Scraper/actions/workflows/test.yml)
 
 </div>
 
@@ -21,7 +22,7 @@ for **365 listed companies** — committed to this repo every weekday via GitHub
 
 ## 📦 What's Inside
 
-> This repo is **data-first**. Every weekday after NEPSE closes, GitHub Actions scrapes the latest data and commits it directly back to the `data/` folder. No database, no server — just flat CSV files you can plug into anything.
+> This repo is **data-first**. Every weekday after NEPSE closes, GitHub Actions scrapes the latest data and commits it directly back to the `data/` folder. No database, no server — just flat files (CSV + Parquet) you can plug into anything.
 
 | Data | Where | Updated |
 |---|---|---|
@@ -39,26 +40,44 @@ Nepse-All-Scraper/
 │
 ├── .github/
 │   └── workflows/
-│       └── daily_scraper.yml      # GitHub Actions — runs every weekday at 6:30 PM NPT
+│       ├── daily_scraper.yml      # Runs every weekday at 6:30 PM NPT — scrape + commit
+│       ├── archive_floorsheet.yml # Monthly — archives old floorsheet data to Releases
+│       ├── test.yml               # Lint + test matrix + API build smoke test, on every push/PR
+│       └── codeql.yml             # Security scanning
 │
 ├── data/
-│   ├── company_list.json          # 365 priority company symbols
+│   ├── company_list.json          # 396 priority company symbols
 │   ├── company_id_mapping.json    # Symbol → ShareSansar internal ID
+│   ├── floorsheet_archive_manifest.json  # date -> archived Release tag/asset (see archive_floorsheet.py)
 │   ├── floorsheet/
 │   │   └── floorsheet_YYYY-MM-DD.parquet  # Daily floorsheet (all trades); rolling ~90-day window
+│   ├── indices/
+│   │   └── {slug}.csv             # NEPSE + sector index history
 │   └── company-wise/
 │       └── {SYMBOL}/
 │           ├── prices.csv         # Full OHLC price history
 │           ├── dividend.csv       # Dividend history
 │           └── right-share.csv    # Right share history
 │
-└── scraper/
-    ├── run_github_actions.py      # ← GitHub Actions entry point (dividends, right shares, floorsheet)
-    ├── run_daily.py               # ← Local price scraper CLI
-    └── core/
-        ├── daily.py               # Orchestrates price scraping
-        ├── daily_prices.py        # Daily price summary updater
-        └── history.py             # OHLC price history scraper
+├── scraper/
+│   ├── run_github_actions.py      # ← GitHub Actions entry point (dividends, right shares, floorsheet)
+│   ├── run_daily.py               # ← Local price scraper CLI
+│   ├── archive_floorsheet.py      # Retention policy: bundle old floorsheet data to GitHub Releases
+│   ├── detect_new_companies.py    # Diff live ShareSansar roster vs. company_list.json
+│   ├── build_api.py               # Builds the static JSON API + Swagger UI in docs/
+│   └── core/
+│       ├── daily.py               # Orchestrates price scraping
+│       ├── daily_prices.py        # Daily price summary updater
+│       ├── history.py             # OHLC price history scraper
+│       └── indices.py             # NEPSE + sub-index history scraper
+│
+└── tests/                         # pytest — fixture-driven, no live network calls
+    ├── test_floorsheet.py         # Regression coverage for the date-filter + pagination bugs
+    ├── test_history.py
+    ├── test_archive_floorsheet.py
+    ├── test_save_floorsheet.py
+    ├── test_company_list.py
+    └── test_misc.py
 ```
 
 ---
@@ -71,14 +90,27 @@ The workflow [`.github/workflows/daily_scraper.yml`](.github/workflows/daily_scr
 ┌─────────────────────────────────────────────────────┐
 │              GitHub Actions — Daily Run              │
 ├─────────────┬───────────────────────────────────────┤
-│  Dividends  │  Updates dividend.csv (all 365)        │
-│ Right Shares│  Updates right-share.csv (all 365)     │
+│  Dividends  │  Updates dividend.csv (all 396)        │
+│ Right Shares│  Updates right-share.csv (all 396)     │
 │  Floorsheet │  Full day's trades from merolagani.com │
 │  Commit     │  git push → data/ auto-updated in repo │
 └─────────────┴───────────────────────────────────────┘
 ```
 
 **Trigger manually**: `GitHub → Actions → Daily Scraper → Run workflow`
+
+A second workflow, [`archive_floorsheet.yml`](.github/workflows/archive_floorsheet.yml), runs on the 1st of every month: anything in `data/floorsheet/` older than the ~90-day rolling window gets bundled per-month, uploaded as a GitHub Release asset, verified, then removed locally. See [`scraper/archive_floorsheet.py`](scraper/archive_floorsheet.py) and the retention note under **Public API** below.
+
+---
+
+## ✅ Testing
+
+```bash
+pip install -r requirements-dev.txt
+pytest tests/ -v
+```
+
+`.github/workflows/test.yml` runs this (plus `ruff check` and a `build_api.py` smoke test) on every push and PR to `main` — see the badge at the top. Tests are fixture-driven; nothing hits the network.
 
 ---
 
@@ -105,7 +137,7 @@ python scraper/run_github_actions.py --floorsheet --max-pages 3
 
 ### Scrape full OHLC price history (local only, first-time)
 ```bash
-# Full history for all 365 companies — takes ~2-4 hours on first run
+# Full history for all 396 companies — takes ~2-4 hours on first run
 python scraper/run_daily.py --full-scrape
 
 # Incremental — only fetches newer records than what's already in prices.csv
@@ -151,7 +183,7 @@ https://cdn.jsdelivr.net/gh/SamirWagle/Nepse-All-Scraper@main/data/floorsheet/fl
 
 > Symbols with `/` in the name (e.g. `GBILD86/87`) live on disk as `GBILD86-87`. Use the dashed form in URLs.
 
-> **Floorsheet retention**: only the last ~90 days live as flat files in `data/floorsheet/` (Parquet; a few older dates predating the format switch are still `.csv`). Older dates are bundled by month and attached to a [GitHub Release](../../releases) instead — use `docs/api/floorsheet/index.json` to find the right `release_url` for any given date (see [`scraper/archive_floorsheet.py`](scraper/archive_floorsheet.py)).
+> **Floorsheet retention**: only the last ~90 days live as flat files in `data/floorsheet/` (Parquet; a few older dates predating the format switch are still `.csv`). Older dates are bundled by month and attached to a [GitHub Release](https://github.com/SamirWagle/Nepse-All-Scraper/releases) instead — use `docs/api/floorsheet/index.json` to find the right `release_url` for any given date (see [`scraper/archive_floorsheet.py`](scraper/archive_floorsheet.py)).
 
 ### Quick examples
 
@@ -243,7 +275,7 @@ git clone https://github.com/SamirWagle/Nepse-All-Scraper.git
 cd Nepse-All-Scraper
 
 # 2. Install dependencies
-pip install requests beautifulsoup4
+pip install -r requirements.txt
 
 # 3. Run the full price history scrape (one-time, takes 2-4 hours)
 python scraper/run_daily.py --full-scrape
