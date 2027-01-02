@@ -326,3 +326,40 @@ backfill. Volume and turnover stay separate. The comparison stays outside publis
 
 [Unofficial Chukul request example](chukul-history.openapi.json) describes one observed request.
 It is independent of the scraper's own Swagger API. No provider credentials or datasets are bundled.
+
+### Private market backups (opt-in)
+
+Only enable sources you have permission to automate and archive. Public read access does not grant redistribution rights.
+The collector writes to ignored `local-history/feeds/`. It never modifies the public CSV, Pages API or releases.
+
+| Source | Collected data | Limitations |
+|---|---|---|
+| Chukul | Daily history by symbol, including NEPSE | Provider volume and turnover kept separate. Flat rows flagged, invalid bars excluded. |
+| Nepalytix | Intraday OHLCV for stocks and NEPSE, index snapshots, market totals, stock floorsheet summaries with top trades and minute amounts | Index volume represents turnover. Untimed trades stay in null buckets. Intraday totals can differ from daily records. |
+
+Examples from the repository root after installing requirements:
+
+```sh
+python scraper/market_feeds.py --source chukul --source nepalytix --symbols NEPSE BBC NABIL
+python scraper/market_feeds.py --source nepalytix --symbols NEPSE --minutes 5 --start 2027-01-01 --end 2027-01-01
+python scraper/market_feeds.py --source chukul --symbols NEPSE --start 2010-01-01 --end 2027-01-01
+```
+
+Default session is the latest date in `data/indices/nepse.csv`. Explicit date ranges skip latest-only snapshots.
+Use short intraday ranges (one request per day per symbol, including holidays). Empty sessions report failure.
+Supported minute intervals are 1, 5, 15 and 60. Parquet timestamps are Unix seconds. Days use Asia/Kathmandu.
+Daily history merges locally by date. Intraday files retain the last successful snapshot if a response loses timestamps.
+No provider data is used to overwrite official closes. Missing, invalid or blocked feeds fail visibly while other feeds continue.
+
+**Optional GitHub Actions backup.** Private market backups runs after Daily Scraper succeeds or by manual dispatch on main.
+It is disabled by default. For authorized unattended collection, use a dedicated private Cloudflare R2 bucket
+with public access disabled and a bucket-scoped write key. Set these GitHub Actions variables:
+
+- `PRIVATE_FEED_SOURCES` — approved sources separated by spaces, e.g. `chukul nepalytix`
+- `PRIVATE_FEED_SYMBOLS` — space-separated watchlist, defaults to `NEPSE`
+- `FEEDS_R2_ACCOUNT_ID` and `FEEDS_R2_BUCKET` — destination
+- `PRIVATE_FEEDS_ENABLED` — set to `true` last
+
+Store `FEEDS_R2_ACCESS_KEY_ID` and `FEEDS_R2_SECRET_ACCESS_KEY` as Actions secrets.
+The job uploads successful files under `market/<session>/`, including partial successes on a failed run.
+Separate fresh runners produce one daily partition per run. This is an end-of-day backup, not a live polling service.

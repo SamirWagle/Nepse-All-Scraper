@@ -1,0 +1,68 @@
+name: Private market backups
+
+on:
+  workflow_run:
+    workflows: ["Daily Scraper"]
+    branches: [main]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: private-market-backups
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    if: >-
+      vars.PRIVATE_FEEDS_ENABLED == 'true' &&
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -r requirements.txt
+      - name: Collect approved sources
+        id: collect
+        env:
+          SOURCES: ${{ vars.PRIVATE_FEED_SOURCES }}
+          SYMBOLS: ${{ vars.PRIVATE_FEED_SYMBOLS }}
+        run: |
+          set -euo pipefail
+          read -ra sources <<< "$SOURCES"
+          read -ra symbols <<< "${SYMBOLS:-NEPSE}"
+          args=()
+          for provider in "${sources[@]}"; do
+            case "$provider" in
+              chukul|nepalytix) args+=(--source "$provider") ;;
+              *) exit 1 ;;
+            esac
+          done
+          for symbol in "${symbols[@]}"; do
+            [[ "$symbol" =~ ^[A-Z0-9][A-Z0-9_-]*$ ]] || exit 1
+          done
+          python scraper/market_feeds.py "${args[@]}" --symbols "${symbols[@]}"
+      - name: Preserve successful files in a private R2 bucket
+        if: >-
+          !cancelled() && (steps.collect.outcome == 'success' || steps.collect.outcome == 'failure')
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.FEEDS_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.FEEDS_R2_SECRET_ACCESS_KEY }}
+          ACCOUNT: ${{ vars.FEEDS_R2_ACCOUNT_ID }}
+          BUCKET: ${{ vars.FEEDS_R2_BUCKET }}
+        run: |
+          set -euo pipefail
+          [[ -d local-history/feeds ]] || exit 1
+          [[ "$ACCOUNT" =~ ^[a-f0-9]{32}$ && "$BUCKET" =~ ^[a-z0-9-]+$ ]] || exit 1
+          session=$(python -c 'import csv; print(max(r["date"] for r in csv.DictReader(open("data/indices/nepse.csv"))))')
+          aws s3 cp local-history/feeds/ "s3://$BUCKET/market/$session/" --recursive --only-show-errors \
+            --region auto --endpoint-url "https://$ACCOUNT.r2.cloudflarestorage.com"
