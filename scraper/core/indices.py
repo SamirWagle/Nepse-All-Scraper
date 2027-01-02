@@ -122,14 +122,15 @@ def update_indices(start: date | None = None, end: date | None = None, max_misse
     """
     INDICES_DIR.mkdir(parents=True, exist_ok=True)
 
-    # Load existing dates from any one index file (they all share the same dates).
+    # Anchor incremental updates to the main index. Sector histories differ.
     existing_dates = set()
-    for f in INDICES_DIR.glob("*.csv"):
+    f = INDICES_DIR / "nepse.csv"
+    if f.exists():
         with open(f, newline="", encoding="utf-8") as fh:
             existing_dates.update(r["date"] for r in csv.DictReader(fh) if r.get("date"))
-        break  # only need one — all files have same date set
 
-    if start is None:
+    incremental = start is None
+    if incremental:
         start = max((date.fromisoformat(d) for d in existing_dates), default=date(2010, 1, 1)) + timedelta(days=1)
     if end is None:
         end = date.today()
@@ -158,9 +159,9 @@ def update_indices(start: date | None = None, end: date | None = None, max_misse
     days_since_ckpt = 0
     try:
         while cur <= end:
-            if cur.weekday() >= 5:  # Sat/Sun — NEPSE closed
+            if cur.weekday() == 5:  # Historical sessions include Sundays.
                 cur += timedelta(days=1); continue
-            if cur.isoformat() in existing_dates:
+            if incremental and cur.isoformat() in existing_dates:
                 cur += timedelta(days=1); continue
 
             try:
@@ -206,4 +207,12 @@ def update_indices(start: date | None = None, end: date | None = None, max_misse
 
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(asctime)s  %(levelname)-7s  %(message)s")
-    update_indices()
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Update indices or recheck a historical range without overwriting rows.")
+    parser.add_argument("--start", type=date.fromisoformat)
+    parser.add_argument("--end", type=date.fromisoformat)
+    args = parser.parse_args()
+    if args.start and args.start > (args.end or date.today()):
+        parser.error("start must not exceed end")
+    update_indices(args.start, args.end)

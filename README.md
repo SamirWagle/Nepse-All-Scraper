@@ -313,3 +313,16 @@ Want to help build Phase 3? **PRs are welcome.**
 Made with ❤️ for the Nepali investor community
 
 </div>
+### Historical index checks
+
+The index CSV records closing levels, changes and turnover. Historical Sundays can be rechecked with
+`cd scraper && python -m core.indices --start 2026-04-05 --end 2026-04-05`.
+Rechecks request each non-Saturday in the range and add missing rows per index, preserving saved values.
+
+From the repository root, run `python scraper/index_history.py /path/to/nepse-daily.json` with an authorized
+daily history export or Nepsy cache. Review `local-history/nepse.csv` for missing dates, flat bars and
+differences above 0.01 points or outside the daily range. A provider-only date needs verification before
+backfill. Volume and turnover stay separate. The comparison stays outside published data and docs.
+
+[Unofficial Chukul request example](chukul-history.openapi.json) describes one observed request.
+It is independent of the scraper's own Swagger API. No provider credentials or datasets are bundled.

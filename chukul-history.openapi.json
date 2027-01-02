@@ -1,0 +1,99 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Chukul history (unofficial observations)",
+    "version": "2027-01-02",
+    "description": "Independent reference only. Optional from and to are Unix seconds. No guaranteed coverage, availability or redistribution rights."
+  },
+  "servers": [
+    {
+      "url": "https://chukul.com"
+    }
+  ],
+  "paths": {
+    "/api/data/historydata/": {
+      "get": {
+        "summary": "Observed daily NEPSE index history",
+        "parameters": [
+          {
+            "name": "symbol",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "NEPSE"
+              ]
+            },
+            "example": "NEPSE"
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "example": 1262304000
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "example": 1798934400
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Daily rows. Check dates, symbol and OHLC before use.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "date": {
+                        "type": "string",
+                        "format": "date"
+                      },
+                      "symbol": {
+                        "type": "string"
+                      },
+                      "open": {
+                        "type": "number"
+                      },
+                      "high": {
+                        "type": "number"
+                      },
+                      "low": {
+                        "type": "number"
+                      },
+                      "close": {
+                        "type": "number"
+                      },
+                      "ltp": {
+                        "type": "number"
+                      },
+                      "volume": {
+                        "type": "number"
+                      },
+                      "amount": {
+                        "type": "number"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
